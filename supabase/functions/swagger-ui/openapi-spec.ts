@@ -16,7 +16,7 @@ export const openApiSpec = {
     },
     servers: [
         {
-            url: "https://{project-id}.supabase.co/functions/v1",
+            url: "https://bzxzsidcifkhedydujqb.supabase.co/functions/v1",
             description: "Supabase Edge Functions",
             variables: {
                 "project-id": {
@@ -45,6 +45,8 @@ export const openApiSpec = {
         { name: "Events", description: "Event management" },
         { name: "Monitoring", description: "AML/KYC monitoring" },
         { name: "Authentication", description: "User authentication and authorization" },
+        { name: "Admin", description: "Admin-only operations" },
+        { name: "Resources", description: "Resource and file management" },
     ],
     paths: {
         "/newsletter-signup": {
@@ -160,6 +162,153 @@ export const openApiSpec = {
                     "400": { description: "Invalid request" },
                 },
             },
+        },
+        "/upload-receipt": {
+            post: {
+                tags: ["Payment"],
+                summary: "Upload bank transfer receipt",
+                description: "Upload a payment receipt (image/PDF) for a bank transfer order",
+                requestBody: {
+                    required: true,
+                    content: {
+                        "multipart/form-data": {
+                            schema: {
+                                type: "object",
+                                required: ["file", "paymentReference"],
+                                properties: {
+                                    file: {
+                                        type: "string",
+                                        format: "binary",
+                                        description: "The receipt file (image or PDF)"
+                                    },
+                                    paymentReference: {
+                                        type: "string",
+                                        description: "The bank transfer payment reference"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    "200": {
+                        description: "Receipt uploaded successfully",
+                        content: {
+                            "application/json": {
+                                schema: {
+                                    type: "object",
+                                    properties: {
+                                        success: { type: "boolean" },
+                                        message: { type: "string" },
+                                        url: { type: "string", format: "uri" }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "400": { description: "Missing required fields" },
+                    "404": { description: "Payment reference not found" },
+                    "500": { description: "Internal server error" }
+                }
+            }
+        },
+        "/resources": {
+            get: {
+                tags: ["Resources"],
+                summary: "Get all resources",
+                description: "Retrieve a list of all resources, optionally filtered by series",
+                parameters: [
+                    {
+                        name: "series",
+                        in: "query",
+                        required: false,
+                        schema: { type: "string" },
+                        description: "Filter resources by series name"
+                    }
+                ],
+                responses: {
+                    "200": {
+                        description: "A list of resources",
+                        content: {
+                            "application/json": {
+                                schema: {
+                                    type: "array",
+                                    items: {
+                                        type: "object",
+                                        properties: {
+                                            id: { type: "string", format: "uuid" },
+                                            title: { type: "string" },
+                                            description: { type: "string" },
+                                            file_url: { type: "string", format: "uri" },
+                                            file_path: { type: "string" },
+                                            file_type: { type: "string" },
+                                            file_size: { type: "integer" },
+                                            series: { type: "string" },
+                                            created_at: { type: "string", format: "date-time" },
+                                            updated_at: { type: "string", format: "date-time" }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "500": { description: "Internal server error" }
+                }
+            },
+            post: {
+                tags: ["Resources"],
+                summary: "Upload a new resource",
+                description: "Upload a file to S3 and store its metadata in the database",
+                requestBody: {
+                    required: true,
+                    content: {
+                        "multipart/form-data": {
+                            schema: {
+                                type: "object",
+                                required: ["file", "title"],
+                                properties: {
+                                    file: {
+                                        type: "string",
+                                        format: "binary",
+                                        description: "The file to upload"
+                                    },
+                                    title: {
+                                        type: "string",
+                                        description: "Title of the resource"
+                                    },
+                                    description: {
+                                        type: "string",
+                                        description: "Optional description"
+                                    },
+                                    series: {
+                                        type: "string",
+                                        description: "Optional series grouping"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    "201": {
+                        description: "Resource created successfully",
+                        content: {
+                            "application/json": {
+                                schema: {
+                                    type: "object",
+                                    properties: {
+                                        success: { type: "boolean" },
+                                        message: { type: "string" },
+                                        data: { type: "object" }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "400": { description: "Missing required fields" },
+                    "500": { description: "Internal server error" }
+                }
+            }
         },
         "/create-paypal-order": {
             post: {
@@ -565,6 +714,54 @@ export const openApiSpec = {
                 },
             },
         },
+        "/create-event": {
+            post: {
+                tags: ["Events"],
+                summary: "Create a new event",
+                description: "Create a new event in the database",
+                requestBody: {
+                    required: true,
+                    content: {
+                        "application/json": {
+                            schema: {
+                                type: "object",
+                                required: ["title", "date", "time", "location"],
+                                properties: {
+                                    title: { type: "string" },
+                                    date: { type: "string", format: "date" },
+                                    time: { type: "string", format: "time" },
+                                    location: { type: "string" },
+                                    description: { type: "string" },
+                                },
+                            },
+                        },
+                    },
+                },
+                responses: {
+                    "201": {
+                        description: "Event created successfully",
+                        content: {
+                            "application/json": {
+                                schema: {
+                                    type: "object",
+                                    properties: {
+                                        title: { type: "string" },
+                                        date: { type: "string" },
+                                        time: { type: "string" },
+                                        location: { type: "string" },
+                                        description: { type: "string" },
+                                        id: { type: "string" },
+                                        created_at: { type: "string" }
+                                    },
+                                },
+                            },
+                        },
+                    },
+                    "400": { description: "Missing required fields or invalid input" },
+                    "500": { description: "Internal server error" },
+                },
+            },
+        },
         "/ai-course-advisor": {
             post: {
                 tags: ["AI"],
@@ -618,6 +815,58 @@ export const openApiSpec = {
                 description: "Validate AI prediction accuracy",
                 responses: {
                     "200": { description: "Predictions validated" },
+                },
+            },
+        },
+        "/admin-enroll": {
+            post: {
+                tags: ["Admin"],
+                summary: "Admin Manual Enrollment",
+                description: "Manually enroll a user in a course. Requires Admin role.",
+                security: [{ bearerAuth: [] }],
+                requestBody: {
+                    required: true,
+                    content: {
+                        "application/json": {
+                            schema: {
+                                type: "object",
+                                required: ["userId", "courseId"],
+                                properties: {
+                                    userId: {
+                                        type: "string",
+                                        format: "uuid",
+                                        description: "UUID of the user to enroll"
+                                    },
+                                    courseId: {
+                                        type: "string",
+                                        format: "uuid",
+                                        description: "UUID of the course"
+                                    },
+                                },
+                            },
+                        },
+                    },
+                },
+                responses: {
+                    "200": {
+                        description: "Enrollment successful",
+                        content: {
+                            "application/json": {
+                                schema: {
+                                    type: "object",
+                                    properties: {
+                                        success: { type: "boolean" },
+                                        message: { type: "string" },
+                                        enrollment: { type: "object" }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "400": { description: "Missing required fields" },
+                    "401": { description: "Unauthorized" },
+                    "403": { description: "Forbidden: Admin role required" },
+                    "404": { description: "User or Course not found" }
                 },
             },
         },
@@ -888,23 +1137,7 @@ export const openApiSpec = {
                 },
             },
         },
-        "/get-blogs": {
-            get: {
-                tags: ["Blogs"],
-                summary: "Get all blogs",
-                description: "Retrieve a list of blogs with filtering",
-                parameters: [
-                    { name: "category", in: "query", schema: { type: "string" } },
-                    { name: "status", in: "query", schema: { type: "string", default: "published" } },
-                    { name: "search", in: "query", schema: { type: "string" } },
-                    { name: "limit", in: "query", schema: { type: "integer", default: 20 } },
-                    { name: "offset", in: "query", schema: { type: "integer", default: 0 } },
-                ],
-                responses: {
-                    "200": { description: "List of blogs" },
-                },
-            },
-        },
+
         "/get-blog": {
             get: {
                 tags: ["Blogs"],
@@ -916,6 +1149,119 @@ export const openApiSpec = {
                 responses: {
                     "200": { description: "Blog details" },
                     "404": { description: "Blog not found" },
+                },
+            },
+        },
+        "/upload-asset": {
+            post: {
+                tags: ["Blogs"],
+                summary: "Upload asset",
+                description: "Upload an image or file to S3 and get the CloudFront URL",
+                requestBody: {
+                    required: true,
+                    content: {
+                        "multipart/form-data": {
+                            schema: {
+                                type: "object",
+                                required: ["file"],
+                                properties: {
+                                    file: { type: "string", format: "binary", description: "The file to upload" },
+                                    prefix: { type: "string", example: "blog/images", description: "S3 path prefix" },
+                                },
+                            },
+                        },
+                    },
+                },
+                responses: {
+                    "201": {
+                        description: "Asset uploaded successfully",
+                        content: {
+                            "application/json": {
+                                schema: {
+                                    type: "object",
+                                    properties: {
+                                        url: { type: "string", format: "uri" },
+                                        path: { type: "string" },
+                                        filename: { type: "string" },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                    "400": { description: "No file provided" },
+                    "500": { description: "Internal server error" },
+                },
+            },
+        },
+        "/create-blog-post": {
+            post: {
+                tags: ["Blogs"],
+                summary: "Create blog post",
+                description: "Create a new blog post article",
+                requestBody: {
+                    required: true,
+                    content: {
+                        "application/json": {
+                            schema: {
+                                type: "object",
+                                required: ["title", "slug", "content"],
+                                properties: {
+                                    title: { type: "string", example: "My New Blog Post" },
+                                    slug: { type: "string", example: "my-new-blog-post" },
+                                    content: { type: "string", example: "<p>Hello world!</p>" },
+                                    excerpt: { type: "string" },
+                                    featured_image_url: { type: "string", format: "uri" },
+                                    author_name: { type: "string", default: "Titans Careers Team" },
+                                    category: { type: "string" },
+                                    tags: { type: "array", items: { type: "string" } },
+                                    is_published: { type: "boolean", default: false },
+                                    published_at: { type: "string", format: "date-time" },
+                                    meta_title: { type: "string" },
+                                    meta_description: { type: "string" },
+                                },
+                            },
+                        },
+                        "multipart/form-data": {
+                            schema: {
+                                type: "object",
+                                required: ["title", "slug", "content"],
+                                properties: {
+                                    title: { type: "string", description: "Blog title" },
+                                    slug: { type: "string", description: "URL friendly slug" },
+                                    content: { type: "string", description: "HTML content" },
+                                    excerpt: { type: "string", description: "Short summary" },
+                                    featured_image_url: { type: "string", description: "Image URL" },
+                                    author_name: { type: "string", default: "Titans Careers Team" },
+                                    category: { type: "string" },
+                                    tags: { type: "string", description: "Comma separated tags (e.g. tech, news)" },
+                                    is_published: { type: "boolean", default: false },
+                                    published_at: { type: "string", format: "date-time" },
+                                    meta_title: { type: "string" },
+                                    meta_description: { type: "string" },
+                                },
+                            },
+                        },
+                    },
+                },
+                responses: {
+                    "201": {
+                        description: "Blog post created successfully",
+                        content: {
+                            "application/json": {
+                                schema: {
+                                    type: "object",
+                                    properties: {
+                                        id: { type: "string", format: "uuid" },
+                                        slug: { type: "string" },
+                                        title: { type: "string" },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                    "400": { description: "Missing required fields" },
+                    "409": { description: "Slug already exists" },
+                    "500": { description: "Internal server error" },
                 },
             },
         },
@@ -1098,32 +1444,311 @@ export const openApiSpec = {
         "/create-course": {
             post: {
                 tags: ["Courses"],
-                summary: "Create course",
-                description: "Create a new course (Admin only)",
-                security: [{ bearerAuth: [] }],
+                summary: "Create a new course",
+                description: "Create a new course (Public)",
+
                 requestBody: {
+                    required: true,
                     content: {
                         "application/json": {
                             schema: {
                                 type: "object",
                                 required: ["title"],
                                 properties: {
-                                    title: { type: "string" },
-                                    description: { type: "string" },
-                                    // Add other properties as needed based on schema
-                                },
-                            },
-                        },
-                    },
+                                    // Title (will be mapped to name)
+                                    title: {
+                                        type: "string",
+                                        description: "Course title (required, will be mapped to name)",
+                                        example: "Advanced Software Testing"
+                                    },
+                                    // Alternative to title
+                                    name: {
+                                        type: "string",
+                                        description: "Course name (alternative to title)",
+                                        example: "Advanced Software Testing"
+                                    },
+                                    // Slug (auto-generated from title if not provided)
+                                    slug: {
+                                        type: "string",
+                                        description: "URL slug (auto-generated from title if not provided)",
+                                        example: "advanced-software-testing"
+                                    },
+
+                                    // Basic course info
+                                    level: {
+                                        type: "string",
+                                        description: "Course difficulty level",
+                                        enum: ["Beginner", "Beginner Friendly", "Intermediate", "Advanced"],
+                                        example: "Intermediate"
+                                    },
+                                    price: {
+                                        type: "number",
+                                        description: "Current course price",
+                                        example: 799
+                                    },
+                                    original_price: {
+                                        type: "number",
+                                        description: "Original price before discount",
+                                        example: 1200
+                                    },
+                                    description: {
+                                        type: "string",
+                                        description: "Full course description",
+                                        example: "Learn end-to-end QA from manual testing to automation. Write test cases, manage defects in Jira, test APIs, and understand Agile delivery."
+                                    },
+                                    preview_description: {
+                                        type: "string",
+                                        description: "Short preview description for course cards",
+                                        example: "Master essential methodologies to ensure software quality and become a job-ready QA professional."
+                                    },
+                                    course_image: {
+                                        type: "string",
+                                        format: "uri",
+                                        description: "URL to course image",
+                                        example: "https://titanscareers.s3.eu-north-1.amazonaws.com/software-testing.webp"
+                                    },
+                                    estimated_time: {
+                                        type: "string",
+                                        description: "Course duration",
+                                        example: "12 weeks"
+                                    },
+
+                                    // Category object
+                                    category: {
+                                        type: "object",
+                                        description: "Course category information",
+                                        properties: {
+                                            id: {
+                                                type: "integer",
+                                                description: "Category ID",
+                                                example: 1
+                                            },
+                                            name: {
+                                                type: "string",
+                                                description: "Category name",
+                                                example: "Software Skill"
+                                            }
+                                        }
+                                    },
+
+                                    // Course includes object
+                                    course_include: {
+                                        type: "object",
+                                        description: "What's included in the course",
+                                        properties: {
+                                            include: {
+                                                type: "string",
+                                                description: "Main include item",
+                                                example: "Live instructor-led sessions covering testing theory and real-world bug hunting scenarios"
+                                            },
+                                            include2: {
+                                                type: "string",
+                                                description: "Second include item",
+                                                example: "Hands-on training with manual testing techniques and test management tools (JIRA, TestRail)"
+                                            },
+                                            include3: {
+                                                type: "string",
+                                                description: "Third include item",
+                                                example: "Practical exposure to test automation fundamentals with Selenium WebDriver and Python/Java basics"
+                                            },
+                                            include4: {
+                                                type: "string",
+                                                description: "Fourth include item",
+                                                example: "Interactive bug bashes, test case creation workshops, and Agile testing simulations"
+                                            },
+                                            include5: {
+                                                type: "string",
+                                                description: "Fifth include item",
+                                                example: "Portfolio building with real bug reports, test plans, and interview prep for Junior QA roles"
+                                            },
+                                            include6: {
+                                                type: "string",
+                                                description: "Sixth include item",
+                                                example: "Access to downloadable test case templates, bug report formats, and checklist frameworks"
+                                            },
+                                            include7: {
+                                                type: "string",
+                                                description: "Seventh include item",
+                                                example: "Industry-recognized certificate of completion validating your testing competencies"
+                                            }
+                                        }
+                                    },
+
+                                    // Target audience object
+                                    target_audience: {
+                                        type: "object",
+                                        description: "Target audience information",
+                                        properties: {
+                                            audiences: {
+                                                type: "array",
+                                                description: "List of target audiences",
+                                                items: { type: "string" },
+                                                example: [
+                                                    "Beginners and career changers looking to enter the high-demand field of software quality assurance",
+                                                    "IT support, computer science graduates, or developers wanting to understand testing perspectives",
+                                                    "Professionals in non-technical roles seeking to transition into a structured tech career path",
+                                                    "Aspiring Manual Testers, QA Analysts, Automation Test Engineers, or Software Testers"
+                                                ]
+                                            }
+                                        }
+                                    },
+
+                                    // Learning outcomes object
+                                    learning_outcomes: {
+                                        type: "object",
+                                        description: "Learning outcomes",
+                                        properties: {
+                                            outcomes: {
+                                                type: "array",
+                                                description: "List of learning outcomes",
+                                                items: { type: "string" },
+                                                example: [
+                                                    "How to design, execute, and document comprehensive test cases for various software applications",
+                                                    "Techniques for identifying, reporting, and tracking bugs using industry-standard tools and methodologies",
+                                                    "How to apply Software Development Life Cycle (SDLC) and testing principles in Agile/Scrum environments",
+                                                    "How to implement basic test automation scripts to enhance testing efficiency and coverage"
+                                                ]
+                                            }
+                                        }
+                                    },
+
+                                    // Required materials object
+                                    required_materials: {
+                                        type: "object",
+                                        description: "Required materials and prerequisites",
+                                        properties: {
+                                            requirements: {
+                                                type: "array",
+                                                description: "List of requirements",
+                                                items: { type: "string" },
+                                                example: [
+                                                    "No prior programming or testing experience required",
+                                                    "Basic computer literacy and consistent internet access",
+                                                    "A logical mindset, attention to detail, and a willingness to learn systematic approaches",
+                                                    "An interest in software quality, problem-solving, and technology"
+                                                ]
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 },
                 responses: {
-                    "201": { description: "Course created" },
-                    "401": { description: "Unauthorized" },
-                },
-            },
+                    "201": {
+                        description: "Course created successfully",
+                        content: {
+                            "application/json": {
+                                schema: {
+                                    type: "object",
+                                    properties: {
+                                        id: {
+                                            type: "string",
+                                            format: "uuid",
+                                            example: "a31f3cdd-9337-4a0e-82ed-69a97d5f1499"
+                                        },
+                                        mongo_id: {
+                                            type: "string",
+                                            nullable: true,
+                                            example: null
+                                        },
+                                        name: {
+                                            type: "string",
+                                            example: "Software Testing"
+                                        },
+                                        slug: {
+                                            type: "string",
+                                            example: "software-testing"
+                                        },
+                                        data: {
+                                            type: "object",
+                                            description: "JSON object containing all course details"
+                                        },
+                                        created_at: {
+                                            type: "string",
+                                            format: "date-time",
+                                            example: "2026-01-07T20:01:50.042093+00:00"
+                                        },
+                                        updated_at: {
+                                            type: "string",
+                                            format: "date-time",
+                                            example: "2026-01-07T20:01:50.042093+00:00"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        description: "Bad request - missing required fields",
+                        content: {
+                            "application/json": {
+                                schema: {
+                                    type: "object",
+                                    properties: {
+                                        error: {
+                                            type: "string",
+                                            example: "Title is required"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        description: "Unauthorized - Admin access required",
+                        content: {
+                            "application/json": {
+                                schema: {
+                                    type: "object",
+                                    properties: {
+                                        error: {
+                                            type: "string",
+                                            example: "Unauthorized: Admin access required"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "405": {
+                        description: "Method not allowed - Use POST",
+                        content: {
+                            "application/json": {
+                                schema: {
+                                    type: "object",
+                                    properties: {
+                                        error: {
+                                            type: "string",
+                                            example: "Method not allowed. Use POST to create courses."
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        description: "Internal server error",
+                        content: {
+                            "application/json": {
+                                schema: {
+                                    type: "object",
+                                    properties: {
+                                        error: {
+                                            type: "string",
+                                            example: "Database error or internal server error"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         },
         "/update-course": {
-            put: {
+            patch: {
                 tags: ["Courses"],
                 summary: "Update course",
                 description: "Update an existing course (Admin only)",
@@ -1133,21 +1758,183 @@ export const openApiSpec = {
                         "application/json": {
                             schema: {
                                 type: "object",
-                                required: ["id"],
+                                required: ["id", "updates"],
                                 properties: {
-                                    id: { type: "string" },
-                                    title: { type: "string" },
-                                    // Add other properties
-                                },
-                            },
-                        },
-                    },
+                                    id: {
+                                        type: "string",
+                                        format: "uuid",
+                                        example: "a31f3cdd-9337-4a0e-82ed-69a97d5f1499"
+                                    },
+                                    updates: {
+                                        type: "object",
+                                        description: "Fields to update. Top-level fields (name, slug) update the course table directly. All other fields update the data JSON object.",
+                                        properties: {
+                                            // Top-level fields (direct table columns)
+                                            name: {
+                                                type: "string",
+                                                description: "Course name (top-level field)",
+                                                example: "Advanced Software Testing"
+                                            },
+                                            slug: {
+                                                type: "string",
+                                                description: "URL slug (top-level field)",
+                                                example: "advanced-software-testing"
+                                            },
+
+                                            // Fields that go inside the data JSON object
+                                            level: {
+                                                type: "string",
+                                                description: "Course difficulty level",
+                                                example: "Intermediate"
+                                            },
+                                            price: {
+                                                type: "number",
+                                                description: "Current course price",
+                                                example: 799
+                                            },
+                                            original_price: {
+                                                type: "number",
+                                                description: "Original price before discount",
+                                                example: 1200
+                                            },
+                                            description: {
+                                                type: "string",
+                                                description: "Full course description",
+                                                example: "Updated course description with new content..."
+                                            },
+                                            preview_description: {
+                                                type: "string",
+                                                description: "Short preview description",
+                                                example: "Master essential methodologies to ensure software quality"
+                                            },
+                                            course_image: {
+                                                type: "string",
+                                                format: "uri",
+                                                description: "URL to course image",
+                                                example: "https://titanscareers.s3.eu-north-1.amazonaws.com/updated-image.webp"
+                                            },
+                                            estimated_time: {
+                                                type: "string",
+                                                description: "Course duration",
+                                                example: "14 weeks"
+                                            },
+
+                                            // Complex nested objects
+                                            category: {
+                                                type: "object",
+                                                description: "Course category information",
+                                                properties: {
+                                                    id: { type: "integer", example: 1 },
+                                                    name: { type: "string", example: "Software Skill" }
+                                                }
+                                            },
+
+                                            course_include: {
+                                                type: "object",
+                                                description: "What's included in the course",
+                                                properties: {
+                                                    include: { type: "string", example: "Live instructor-led sessions" },
+                                                    include2: { type: "string", example: "Hands-on training" },
+                                                    include3: { type: "string", example: "Practical exposure" },
+                                                    include4: { type: "string", example: "Interactive workshops" },
+                                                    include5: { type: "string", example: "Portfolio building" },
+                                                    include6: { type: "string", example: "Access to templates" },
+                                                    include7: { type: "string", example: "Certificate of completion" }
+                                                }
+                                            },
+
+                                            target_audience: {
+                                                type: "object",
+                                                description: "Target audience information",
+                                                properties: {
+                                                    audiences: {
+                                                        type: "array",
+                                                        items: { type: "string" },
+                                                        example: [
+                                                            "Beginners and career changers",
+                                                            "IT support professionals",
+                                                            "Recent graduates"
+                                                        ]
+                                                    }
+                                                }
+                                            },
+
+                                            learning_outcomes: {
+                                                type: "object",
+                                                description: "Learning outcomes",
+                                                properties: {
+                                                    outcomes: {
+                                                        type: "array",
+                                                        items: { type: "string" },
+                                                        example: [
+                                                            "How to design test cases",
+                                                            "Techniques for bug tracking",
+                                                            "Apply SDLC principles"
+                                                        ]
+                                                    }
+                                                }
+                                            },
+
+                                            required_materials: {
+                                                type: "object",
+                                                description: "Required materials and prerequisites",
+                                                properties: {
+                                                    requirements: {
+                                                        type: "array",
+                                                        items: { type: "string" },
+                                                        example: [
+                                                            "No prior experience required",
+                                                            "Basic computer literacy",
+                                                            "Logical mindset"
+                                                        ]
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        additionalProperties: false
+                                    }
+                                }
+                            }
+                        }
+                    }
                 },
                 responses: {
-                    "200": { description: "Course updated" },
-                    "401": { description: "Unauthorized" },
-                },
-            },
+                    "200": {
+                        description: "Course updated successfully",
+                        content: {
+                            "application/json": {
+                                schema: {
+                                    type: "object",
+                                    properties: {
+                                        id: { type: "string", format: "uuid" },
+                                        mongo_id: { type: "string", nullable: true },
+                                        name: { type: "string" },
+                                        slug: { type: "string" },
+                                        data: { type: "object" },
+                                        created_at: { type: "string", format: "date-time" },
+                                        updated_at: { type: "string", format: "date-time" }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        description: "Bad request - missing ID or no updates provided"
+                    },
+                    "401": {
+                        description: "Unauthorized - Admin access required"
+                    },
+                    "404": {
+                        description: "Course not found"
+                    },
+                    "405": {
+                        description: "Method not allowed - Use PATCH"
+                    },
+                    "500": {
+                        description: "Internal server error"
+                    }
+                }
+            }
         },
         "/delete-course": {
             delete: {
@@ -1386,6 +2173,287 @@ export const openApiSpec = {
                 },
             },
         },
+        "/book-free-session": {
+            post: {
+                tags: ["Leads"],
+                summary: "Book a free session",
+                description: "Book a free session for a course",
+                requestBody: {
+                    required: true,
+                    content: {
+                        "application/json": {
+                            schema: {
+                                type: "object",
+                                required: ["fullName", "email", "whatsappNumber", "courseSlug", "courseTitle"],
+                                properties: {
+                                    fullName: { type: "string", example: "John Doe" },
+                                    email: { type: "string", format: "email", example: "john@example.com" },
+                                    whatsappNumber: { type: "string", example: "+1234567890" },
+                                    courseSlug: { type: "string", example: "introduction-to-programming" },
+                                    courseTitle: { type: "string", example: "Introduction to Programming" },
+                                },
+                            },
+                        },
+                    },
+                },
+                responses: {
+                    "200": {
+                        description: "Booking successful",
+                        content: {
+                            "application/json": {
+                                schema: {
+                                    type: "object",
+                                    properties: {
+                                        success: { type: "boolean", example: true },
+                                        bookingId: { type: "string", format: "uuid" },
+                                        message: { type: "string" },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                    "400": { description: "Missing required fields or invalid email" },
+                    "429": { description: "Too many booking requests" },
+                    "500": { description: "Internal server error" },
+                },
+            },
+        },
+        "/career-insights": {
+            post: {
+                tags: ["Leads"],
+                summary: "Submit career insights",
+                description: "Submit career interest for a course",
+                requestBody: {
+                    required: true,
+                    content: {
+                        "application/json": {
+                            schema: {
+                                type: "object",
+                                required: ["firstName", "email", "whatsappNo", "interestedCourse"],
+                                properties: {
+                                    firstName: { type: "string", example: "John" },
+                                    email: { type: "string", format: "email", example: "john@example.com" },
+                                    whatsappNo: { type: "string", example: "+1234567890" },
+                                    interestedCourse: { type: "string", example: "aml-kyc" },
+                                },
+                            },
+                        },
+                    },
+                },
+                responses: {
+                    "200": {
+                        description: "Submission successful",
+                        content: {
+                            "application/json": {
+                                schema: {
+                                    type: "object",
+                                    properties: {
+                                        success: { type: "boolean", example: true },
+                                        submissionId: { type: "string", format: "uuid" },
+                                        message: { type: "string" },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                    "400": { description: "Missing required fields or invalid email" },
+                    "429": { description: "Too many submission requests" },
+                    "500": { description: "Internal server error" },
+                },
+            },
+        },
+        "/register-for-resources": {
+            post: {
+                tags: ["Leads"],
+                summary: "Register for resources",
+                description: "Register to access career resources. Contacts are added to Brevo list 37 if subscribed to newsletter, or list 38 if not.",
+                requestBody: {
+                    required: true,
+                    content: {
+                        "application/json": {
+                            schema: {
+                                type: "object",
+                                required: ["name", "email", "phoneNumber", "subscribeToNewsletter"],
+                                properties: {
+                                    name: { type: "string", example: "John Doe" },
+                                    email: { type: "string", format: "email", example: "john@example.com" },
+                                    phoneNumber: { type: "string", example: "+1234567890" },
+                                    subscribeToNewsletter: { type: "boolean", default: false },
+                                },
+                            },
+                        },
+                    },
+                },
+                responses: {
+                    "200": {
+                        description: "Registration successful",
+                        content: {
+                            "application/json": {
+                                schema: {
+                                    type: "object",
+                                    properties: {
+                                        success: { type: "boolean", example: true },
+                                        registrationId: { type: "string", format: "uuid" },
+                                        message: { type: "string" },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                    "400": { description: "Missing required fields or invalid email" },
+                    "429": { description: "Too many registration requests" },
+                    "500": { description: "Internal server error" },
+                },
+            },
+        },
+        "/get-blogs": {
+            "get": {
+                "tags": ["Blogs"],
+                "summary": "Get all blog posts",
+                "description": "Retrieves all blog posts with optional filtering.",
+                "operationId": "getBlogs",
+                "parameters": [
+                    {
+                        "name": "category",
+                        "in": "query",
+                        "description": "Filter by category",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "status",
+                        "in": "query",
+                        "description": "Filter by status (default: 'published')",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "published",
+                                "draft"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "search",
+                        "in": "query",
+                        "description": "Search term for title, content, or excerpt",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "List of blogs",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "blogs": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/BlogPost"
+                                            }
+                                        },
+                                        "total": {
+                                            "type": "integer"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/update-blog": {
+            "put": {
+                "tags": ["Blogs"],
+                "summary": "Update a blog post",
+                "description": "Updates an existing blog post by ID or Slug.",
+                "operationId": "updateBlog",
+                requestBody: {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "allOf": [
+                                    {
+                                        "$ref": "#/components/schemas/BlogPost"
+                                    },
+                                    {
+                                        "type": "object",
+                                        "properties": {
+                                            "id": { "type": "string" },
+                                            "old_slug": { "type": "string" }
+                                        }
+                                    }
+                                ]
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "id": { "type": "string", "description": "ID of blog to update (optional if old_slug provided)" },
+                                    "old_slug": { "type": "string", "description": "Current slug of blog to update (optional if id provided)" },
+                                    "title": { "type": "string", "description": "New title" },
+                                    "slug": { "type": "string", "description": "New slug" },
+                                    "content": { "type": "string", "description": "New content" },
+                                    "excerpt": { "type": "string", "description": "New excerpt" },
+                                    "featured_image_url": { "type": "string", "description": "New image URL" },
+                                    "author_name": { "type": "string" },
+                                    "category": { "type": "string" },
+                                    "tags": { "type": "string", "description": "Comma separated tags" },
+                                    "is_published": { "type": "boolean" },
+                                    "published_at": { "type": "string", "format": "date-time" },
+                                    "meta_title": { "type": "string" },
+                                    "meta_description": { "type": "string" }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Blog updated successfully",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BlogPost"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/delete-blog": {
+            "delete": {
+                "tags": ["Blogs"],
+                "summary": "Delete a blog post",
+                "description": "Deletes a blog post by ID.",
+                "operationId": "deleteBlog",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "query",
+                        "required": true,
+                        "schema": { "type": "string" },
+                        "description": "The unique ID of the blog post to delete"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Blog deleted successfully"
+                    }
+                }
+            }
+        },
         "/get-event": {
             get: {
                 tags: ["Events"],
@@ -1421,6 +2489,27 @@ export const openApiSpec = {
         },
     },
     components: {
+        schemas: {
+            BlogPost: {
+                type: "object",
+                properties: {
+                    id: { type: "string", format: "uuid" },
+                    title: { type: "string" },
+                    slug: { type: "string" },
+                    content: { type: "string" },
+                    excerpt: { type: "string" },
+                    featured_image_url: { type: "string", format: "uri" },
+                    author_name: { type: "string" },
+                    category: { type: "string" },
+                    tags: { type: "array", items: { type: "string" } },
+                    status: { type: "string", enum: ["published", "draft"] },
+                    created_at: { type: "string", format: "date-time" },
+                    updated_at: { type: "string", format: "date-time" },
+                    meta_title: { type: "string" },
+                    meta_description: { type: "string" }
+                }
+            }
+        },
         securitySchemes: {
             ApiKeyAuth: {
                 type: "apiKey",

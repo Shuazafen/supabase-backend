@@ -146,6 +146,12 @@ const handler = async (req: Request): Promise<Response> => {
                 .eq("id", userId);
         }
 
+        // Fetch enrollments
+        const { data: enrollments } = await supabase
+            .from("enrollments")
+            .select("course_slug, course_title")
+            .eq("customer_email", userEmail);
+
         return jsonResponse({
             success: true,
             token,
@@ -154,7 +160,8 @@ const handler = async (req: Request): Promise<Response> => {
                 email: userEmail,
                 username,
                 role,
-                userType
+                userType,
+                courses: enrollments || []
             }
         });
     } catch (error: any) {

@@ -1,0 +1,6 @@
+﻿[dotenv@17.2.3] injecting env (9) from .env -- tip: ΓÜÖ∩╕Å  write to custom object with { processEnv: myObject }
+----------------------------------------------------------------
+                  STRIPE INTEGRATION TEST                       
+----------------------------------------------------------------
+
+1. Testing 'create-checkout-session' function...

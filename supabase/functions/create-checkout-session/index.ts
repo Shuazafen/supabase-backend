@@ -12,24 +12,53 @@ serve(async (req) => {
   }
 
   try {
-    const { courseSlug, courseTitle, price, voucherCode, userEmail } = await req.json();
+    const authHeader = req.headers.get('Authorization');
+    let authenticatedEmail = null;
+
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      try {
+        const token = authHeader.split(' ')[1];
+        const payloadBase64 = token.split('.')[1];
+        const payload = JSON.parse(atob(payloadBase64));
+        authenticatedEmail = payload.email;
+        console.log('Authenticated user email from JWT:', authenticatedEmail);
+      } catch (e) {
+        console.warn('Failed to parse JWT for email extraction:', e.message);
+      }
+    }
+
+    const body = await req.json();
+    const { courseSlug, courseTitle, price, voucherCode } = body;
+    const userEmail = authenticatedEmail || body.userEmail;
 
     if (!courseSlug || !courseTitle || !price) {
       throw new Error('Missing required fields: courseSlug, courseTitle, or price');
     }
 
-    let stripeKey = Deno.env.get('STRIPE_SECRET_KEY') || Deno.env.get('SECRETE_KEY');
-    if (!stripeKey) {
-      console.error('Available env vars:', Deno.env.toObject());
-      throw new Error('Stripe secret key not configured (checked STRIPE_SECRET_KEY and SECRETE_KEY)');
-    }
-    stripeKey = stripeKey.trim();
+    // Try multiple names for the secret key as configured by the user
+    const stripeKey = Deno.env.get('secrete_livekeys') ||
+      Deno.env.get('STRIPE_SECRET_KEY') ||
+      Deno.env.get('SECRETE_KEY') ||
+      Deno.env.get('SECRET_KEY') ||
+      Deno.env.get('SECRET__KEY');
 
-    const stripe = new Stripe(stripeKey, {
+    if (!stripeKey) {
+      console.error('Environment keys available:', Object.keys(Deno.env.toObject()));
+      throw new Error('Stripe secret key not configured. Please check SECRETE_KEY or STRIPE_SECRET_KEY in dashboard.');
+    }
+
+    const stripe = new Stripe(stripeKey.trim(), {
       apiVersion: '2023-10-16',
     });
 
     console.log('Creating checkout session for:', { courseSlug, courseTitle, price, voucherCode });
+
+    // Supabase Setup - Use internal fallback if SUPABASE_URL is missing
+    const supabaseUrl = Deno.env.get('SUPABASE_URL') || `https://${Deno.env.get('SUPABASE_PROJECT_REF') || 'bzxzsidcifkhedydujqb'}.supabase.co`;
+    const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+
+    const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2.81.1');
+    const supabase = createClient(supabaseUrl, supabaseKey);
 
     // Validate and apply voucher if provided
     let finalPrice = price;
@@ -37,11 +66,6 @@ serve(async (req) => {
     let voucherData = null;
 
     if (voucherCode) {
-      const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2.81.1');
-      const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
-      const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-      const supabase = createClient(supabaseUrl, supabaseKey);
-
       const { data: voucher, error: voucherError } = await supabase
         .from('vouchers')
         .select('*')
@@ -55,7 +79,6 @@ serve(async (req) => {
         const validUntil = new Date(voucher.valid_until);
 
         if (now >= validFrom && now <= validUntil) {
-          // Check usage limits
           const withinUsageLimit = !voucher.usage_limit || voucher.usage_count < voucher.usage_limit;
 
           let withinPerUserLimit = true;
@@ -68,16 +91,13 @@ serve(async (req) => {
             withinPerUserLimit = !count || count < voucher.per_user_limit;
           }
 
-          // Check applicable courses
           const courseApplicable = !voucher.applicable_courses ||
             voucher.applicable_courses.length === 0 ||
             voucher.applicable_courses.includes(courseSlug);
 
-          // Check minimum purchase
           const meetsMinimum = !voucher.min_purchase_amount || price >= voucher.min_purchase_amount;
 
           if (withinUsageLimit && withinPerUserLimit && courseApplicable && meetsMinimum) {
-            // Calculate discount
             if (voucher.discount_type === 'percentage') {
               discountAmount = (price * voucher.discount_value) / 100;
               if (voucher.max_discount_amount) {
@@ -96,26 +116,12 @@ serve(async (req) => {
               originalPrice: price,
               finalPrice
             };
-
-            console.log('Voucher applied:', voucherData);
           }
         }
       }
     }
 
-    console.log('Creating Stripe checkout session with:', {
-      finalPrice,
-      discountAmount,
-      voucherApplied: !!voucherData,
-      userEmail
-    });
-
-    // Create payment intent in database first
-    const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2.81.1');
-    const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
-    const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-    const supabase = createClient(supabaseUrl, supabaseKey);
-
+    // Create payment intent
     const { data: paymentIntent, error: intentError } = await supabase
       .from('payment_intents')
       .insert({
@@ -141,8 +147,6 @@ serve(async (req) => {
       throw new Error('Failed to create payment intent');
     }
 
-    console.log('Payment intent created:', paymentIntent.id);
-
     const session = await stripe.checkout.sessions.create({
       payment_method_types: ['card'],
       line_items: [
@@ -152,61 +156,41 @@ serve(async (req) => {
             product_data: {
               name: courseTitle,
               description: voucherData
-                ? `Enroll in ${courseTitle} course (Discount: £${discountAmount.toFixed(2)})`
-                : `Enroll in ${courseTitle} course`,
+                ? `Enroll in ${courseTitle} (Discount: £${discountAmount.toFixed(2)})`
+                : `Enroll in ${courseTitle}`,
             },
-            unit_amount: Math.round(finalPrice * 100), // Convert to pence
+            unit_amount: Math.round(finalPrice * 100),
           },
           quantity: 1,
         },
       ],
       mode: 'payment',
-      success_url: `${req.headers.get('origin')}/thank-you`,
-      cancel_url: `${req.headers.get('origin')}/courses`,
+      success_url: `${req.headers.get('origin') || 'https://titanstraininggroup.com'}/thank-you?session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${req.headers.get('origin') || 'https://titanstraininggroup.com'}/courses`,
       metadata: {
         courseSlug,
         courseTitle,
         paymentIntentId: paymentIntent.id,
-        ...(voucherData && {
-          voucherId: voucherData.id,
-          voucherCode: voucherData.code,
-          originalPrice: price.toString(),
-          discountAmount: discountAmount.toFixed(2),
-          userEmail: userEmail || ''
-        })
+        userEmail: userEmail || ''
       },
     });
 
-    // Update payment intent with Stripe session ID
     await supabase
       .from('payment_intents')
       .update({ provider_session_id: session.id })
       .eq('id', paymentIntent.id);
 
-    console.log('Checkout session created successfully:', {
-      sessionId: session.id,
-      checkoutUrl: session.url,
-      amount: session.amount_total,
-      currency: session.currency
-    });
-
-    if (!session.url) {
-      console.error('ERROR: Stripe did not return a checkout URL!', session);
-      throw new Error('Stripe checkout session created but no URL returned');
-    }
-
     return new Response(
-      JSON.stringify({ url: session.url }),
+      JSON.stringify({ url: session.url, paymentIntentId: paymentIntent.id }),
       {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         status: 200,
       }
     );
   } catch (error) {
-    console.error('Error creating checkout session:', error);
-    const errorMessage = error instanceof Error ? error.message : 'An error occurred';
+    console.error('Error:', error);
     return new Response(
-      JSON.stringify({ error: errorMessage }),
+      JSON.stringify({ error: error.message }),
       {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         status: 400,

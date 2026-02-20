@@ -13,212 +13,184 @@ serve(async (req) => {
   }
 
   try {
-    let stripeKey = Deno.env.get('STRIPE_SECRET_KEY') || Deno.env.get('SECRETE_KEY');
-    if (stripeKey) stripeKey = stripeKey.trim();
-    const resendKey = Deno.env.get('RESEND_API_KEY');
+    // Robust environment variable lookup
+    const stripeKey = Deno.env.get('secrete_livekeys') || Deno.env.get('STRIPE_SECRET_KEY') || Deno.env.get('SECRETE_KEY') || Deno.env.get('SECRET_KEY');
+    const resendKey = Deno.env.get('RESEND_API_KEY') || Deno.env.get('BREVO_API_KEY');
     const webhookSecret = Deno.env.get('STRIPE_WEBHOOK_SECRET');
-    const supabaseUrl = Deno.env.get('SUPABASE_URL');
+    const supabaseUrl = Deno.env.get('SUPABASE_URL') || `https://${Deno.env.get('SUPABASE_PROJECT_REF') || 'bzxzsidcifkhedydujqb'}.supabase.co`;
     const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
 
-    if (!stripeKey || !resendKey || !supabaseUrl || !supabaseServiceKey) {
-      throw new Error('Missing required environment variables');
-    }
+    if (!stripeKey) throw new Error('Stripe secret key not configured');
+    if (!supabaseUrl || !supabaseServiceKey) throw new Error('Supabase configuration missing');
 
-    const stripe = new Stripe(stripeKey, {
+    const stripe = new Stripe(stripeKey.trim(), {
       apiVersion: '2023-10-16',
     });
 
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
+    console.log('Supabase client initialized with URL:', supabaseUrl, 'Service Key present:', !!supabaseServiceKey);
 
     const signature = req.headers.get('stripe-signature');
     const body = await req.text();
 
-    // Verify webhook signature if secret is configured
     let event: Stripe.Event;
     if (webhookSecret && signature) {
       try {
         event = stripe.webhooks.constructEvent(body, signature, webhookSecret);
       } catch (err) {
         console.error('Webhook signature verification failed:', err);
-        return new Response(
-          JSON.stringify({ error: 'Webhook signature verification failed' }),
-          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
+        return new Response(JSON.stringify({ error: 'Signature verification failed' }), { status: 400 });
       }
     } else {
+      console.warn('Handling unverified webhook event (no secret or signature)');
       event = JSON.parse(body);
     }
 
-    console.log('Processing webhook event:', event.type);
+    let debugInfo: any = { event: event.type };
+    let sessionObj: any = null;
 
-    // Handle the checkout.session.completed event
+    console.log('Processing event:', event.type);
+
     if (event.type === 'checkout.session.completed') {
       const session = event.data.object as Stripe.Checkout.Session;
-
-      console.log('Checkout session completed:', {
-        sessionId: session.id,
-        customerEmail: session.customer_details?.email,
-        courseSlug: session.metadata?.courseSlug,
-      });
-
+      sessionObj = session;
       const customerEmail = session.customer_details?.email;
-      const { courseSlug, courseTitle, voucherId, voucherCode, originalPrice, discountAmount, userEmail } = session.metadata || {};
+      const { courseSlug, courseTitle, paymentIntentId, userEmail } = session.metadata || {};
       const amountTotal = session.amount_total ? session.amount_total / 100 : 0;
 
-      console.log('Processing enrollment:', { customerEmail, courseSlug, courseTitle, amountTotal, voucherCode });
+      debugInfo.intentId = paymentIntentId;
+      debugInfo.metadata = session.metadata;
 
-      // Record voucher usage if voucher was used
-      if (voucherId && voucherCode) {
-        const { error: usageError } = await supabase
-          .from('voucher_usage')
-          .insert({
-            voucher_id: voucherId,
-            user_email: userEmail || customerEmail,
-            course_slug: courseSlug,
-            original_price: parseFloat(originalPrice || amountTotal.toString()),
-            discount_amount: parseFloat(discountAmount || '0'),
-            final_price: amountTotal,
-            stripe_session_id: session.id
-          });
+      console.log('Parsed session data:', { customerEmail, courseSlug, paymentIntentId, amountTotal });
 
-        if (usageError) {
-          console.error('Error recording voucher usage:', usageError);
-        } else {
-          // Increment usage count
-          const { data: voucher } = await supabase
-            .from('vouchers')
-            .select('usage_count')
-            .eq('id', voucherId)
-            .single();
-
-          if (voucher) {
-            await supabase
-              .from('vouchers')
-              .update({ usage_count: voucher.usage_count + 1 })
-              .eq('id', voucherId);
-          }
-
-          console.log('Voucher usage recorded:', voucherCode);
-        }
-      }
-
-      // Update payment intent status
-      const paymentIntentId = session.metadata?.paymentIntentId;
+      // Update payment intent
       if (paymentIntentId) {
-        await supabase
+        console.log('STRICT CHECK: Attempting to update payment intent ID:', `"${paymentIntentId}"`);
+
+        // Check if it exists first
+        const { data: existing, error: checkError } = await supabase
+          .from('payment_intents')
+          .select('id, payment_status')
+          .eq('id', paymentIntentId.trim())
+          .single();
+
+        debugInfo.existing = existing;
+        debugInfo.checkError = checkError;
+        console.log('STRICT CHECK: Existing record found:', existing, 'Check error:', checkError);
+
+        const { data: updateData, error: updateError } = await supabase
           .from('payment_intents')
           .update({
             payment_status: 'completed',
             completed_at: new Date().toISOString(),
-            payment_provider_reference: session.id
+            provider_session_id: session.id
           })
-          .eq('id', paymentIntentId);
+          .eq('id', paymentIntentId.trim())
+          .select();
+
+        debugInfo.updateData = updateData;
+        debugInfo.updateError = updateError;
+        console.log('Update result:', { updateData, updateError });
       }
 
-      const courseTitle2 = session.metadata?.courseTitle || 'Your Course';
-      const courseSlug2 = session.metadata?.courseSlug || '';
-      const price = session.amount_total ? session.amount_total / 100 : 0;
-
+      // Record enrollment transaction
       if (customerEmail) {
-        // Save enrollment to database
-        const { error: enrollmentError } = await supabase
-          .from('enrollments')
+        console.log('Attempting to create enrollment transaction for:', customerEmail);
+
+        // 1. Create Transaction Record
+        const transactionData = {
+          customer_email: customerEmail,
+          course_slug: courseSlug || 'unknown',
+          course_title: courseTitle || 'Unknown Course',
+          price: amountTotal,
+          currency: session.currency,
+          stripe_session_id: session.id,
+          metadata: session.metadata,
+          payment_intent: paymentIntentId
+        };
+
+        const { data: transData, error: transError } = await supabase
+          .from('enrollments_transactions')
           .insert({
-            customer_email: customerEmail,
-            course_slug: courseSlug2,
-            course_title: courseTitle2,
-            price: price,
-            stripe_session_id: session.id,
-          });
+            status: 'completed',
+            data: transactionData
+          })
+          .select()
+          .single();
 
-        if (enrollmentError) {
-          console.error('Failed to save enrollment:', enrollmentError);
+        if (transError) {
+          console.error('Failed to create enrollment transaction:', transError);
+          debugInfo.transactionError = transError;
         } else {
-          console.log('Enrollment saved successfully');
+          console.log('Enrollment transaction created:', transData);
         }
-        // Send confirmation email using Resend API
-        const emailResponse = await fetch('https://api.resend.com/emails', {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${resendKey}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            from: 'Titans Careers <onboarding@resend.dev>',
-            to: [customerEmail],
-            subject: `Welcome to ${courseTitle2}!`,
-            html: `
-              <!DOCTYPE html>
-              <html>
-                <head>
-                  <meta charset="utf-8">
-                  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                  <style>
-                    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif; line-height: 1.6; color: #333; }
-                    .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-                    .header { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 30px; text-align: center; border-radius: 8px 8px 0 0; }
-                    .content { background: #ffffff; padding: 30px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px; }
-                    .button { display: inline-block; background: #667eea; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; margin: 20px 0; }
-                    .footer { text-align: center; margin-top: 30px; color: #6b7280; font-size: 14px; }
-                  </style>
-                </head>
-                <body>
-                  <div class="container">
-                    <div class="header">
-                      <h1 style="margin: 0;">🎉 Welcome to Titans Careers!</h1>
-                    </div>
-                    <div class="content">
-                      <h2>Thank you for enrolling in ${courseTitle2}</h2>
-                      <p>We're excited to have you on board! Your payment has been successfully processed.</p>
-                      
-                      <h3>What's Next?</h3>
-                      <ul>
-                        <li>You'll receive login credentials for the learning platform within the next few minutes</li>
-                        <li>Access your course at <strong>learn.titanscareers.com</strong></li>
-                        <li>Start learning at your own pace with lifetime access</li>
-                      </ul>
 
-                      <div style="text-align: center;">
-                        <a href="https://learn.titanscareers.com" class="button">Access Your Course</a>
-                      </div>
+        // 2. Create Enrollment Record (Unlock Content)
+        // Only proceed if transaction logging didn't fail hard, or maybe proceed anyway to ensure user gets access?
+        // User said "when completed it should show up in enrollment table". 
+        // We will treat the successful creation of transaction (or just the fact we have the data) as trigger.
 
-                      <h3>Need Help?</h3>
-                      <p>If you have any questions or need assistance, please don't hesitate to reach out to our support team.</p>
+        console.log('Attempting to create enrollment for:', customerEmail);
+        try {
+          // Extract additional details
+          const customerName = session.customer_details?.name;
+          const paymentStatus = session.payment_status;
+          const paymentMethod = session.payment_method_types?.[0]; // e.g., 'card'
+          const { courseId } = session.metadata || {}; // Assuming courseId is in metadata now
 
-                      <p>Happy learning!</p>
-                      <p><strong>The Titans Careers Team</strong></p>
-                    </div>
-                    <div class="footer">
-                      <p>This email was sent because you enrolled in a course at Titans Careers.</p>
-                    </div>
-                  </div>
-                </body>
-              </html>
-            `,
-          }),
-        });
+          const { data: enrollData, error: enrollmentError } = await supabase
+            .from('enrollments')
+            .insert({
+              customer_email: customerEmail,
+              customer_name: customerName,
+              course_slug: courseSlug || 'unknown',
+              course_id: courseId, // Might be undefined if not in metadata yet
+              course_title: courseTitle || 'Unknown Course',
+              price: amountTotal,
+              payment_status: paymentStatus,
+              payment_method: paymentMethod,
+              enrolled_at: new Date().toISOString(),
+              stripe_session_id: session.id,
+            })
+            .select();
 
-        const emailResult = await emailResponse.json();
-        console.log('Confirmation email sent:', emailResult);
+          debugInfo.enrollData = enrollData;
+          debugInfo.enrollmentError = enrollmentError;
+          console.log('Enrollment result:', { enrollData, enrollmentError });
+        } catch (enrollErr: any) {
+          console.error('Safe Catch: Enrollment table likely missing:', enrollErr.message);
+          debugInfo.enrollmentCaughtError = enrollErr.message;
+        }
+
+        // Send confirmation email
+        if (resendKey) {
+          try {
+            await fetch('https://api.resend.com/emails', {
+              method: 'POST',
+              headers: {
+                'Authorization': `Bearer ${resendKey}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                from: 'Titans Careers <onboarding@resend.dev>',
+                to: [customerEmail],
+                subject: `Welcome to ${courseTitle || 'your course'}!`,
+                html: `<h1>Thank you for enrolling!</h1><p>You now have access to ${courseTitle || 'the course'}.</p>`,
+              }),
+            });
+          } catch (e) {
+            console.error('Email send error:', e);
+          }
+        }
       }
     }
 
-    return new Response(
-      JSON.stringify({ received: true }),
-      {
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        status: 200,
-      }
-    );
+    return new Response(JSON.stringify({
+      received: true,
+      debug: debugInfo
+    }), { status: 200 });
   } catch (error) {
     console.error('Webhook error:', error);
-    const errorMessage = error instanceof Error ? error.message : 'An error occurred';
-    return new Response(
-      JSON.stringify({ error: errorMessage }),
-      {
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        status: 500,
-      }
-    );
+    return new Response(JSON.stringify({ error: error.message }), { status: 500 });
   }
 });

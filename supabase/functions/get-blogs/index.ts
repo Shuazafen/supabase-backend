@@ -17,14 +17,11 @@ const handler = async (req: Request): Promise<Response> => {
         const category = url.searchParams.get("category");
         const status = url.searchParams.get("status") || "published";
         const search = url.searchParams.get("search");
-        const limit = parseInt(url.searchParams.get("limit") || "20");
-        const offset = parseInt(url.searchParams.get("offset") || "0");
 
         let query = supabase
             .from("blogs")
             .select("*")
-            .order("created_at", { ascending: false })
-            .range(offset, offset + limit - 1);
+            .order("created_at", { ascending: false });
 
         if (status) {
             // Check both direct status column and JSONB data field
@@ -32,13 +29,13 @@ const handler = async (req: Request): Promise<Response> => {
         }
 
         if (category) {
-            // Check both direct category column and JSONB data field
-            query = query.or(`category.eq.${category},data->>category.eq.${category}`);
+            // Check only JSONB data field as category column is missing
+            query = query.or(`data->>category.eq.${category}`);
         }
 
         if (search) {
-            // Search in both direct columns and JSONB data field
-            query = query.or(`title.ilike.%${search}%,excerpt.ilike.%${search}%,content.ilike.%${search}%,data->>title.ilike.%${search}%,data->>excerpt.ilike.%${search}%,data->>content.ilike.%${search}%`);
+            // Search in both direct columns (existing) and JSONB data field
+            query = query.or(`title.ilike.%${search}%,data->>title.ilike.%${search}%,data->>excerpt.ilike.%${search}%,data->>content.ilike.%${search}%`);
         }
 
         const { data: blogs, error, count } = await query;
@@ -50,9 +47,7 @@ const handler = async (req: Request): Promise<Response> => {
 
         return jsonResponse({
             blogs,
-            total: count,
-            limit,
-            offset,
+            total: blogs?.length || 0,
         });
     } catch (error: any) {
         console.error("Error in get-blogs:", error);

@@ -1,12 +1,8 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
+import { createClient } from "npm:@supabase/supabase-js@2";
+import { corsHeaders, jsonResponse, errorResponse } from "../_shared/cors.ts";
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-};
-
-serve(async (req) => {
+serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders });
   }
@@ -23,7 +19,7 @@ serve(async (req) => {
     // Handle different PayPal events
     if (event.event_type === 'CHECKOUT.ORDER.APPROVED' || event.event_type === 'PAYMENT.CAPTURE.COMPLETED') {
       const orderId = event.resource.id;
-      
+
       // Find payment intent
       const { data: paymentIntent, error: intentError } = await supabaseClient
         .from('payment_intents')
@@ -33,7 +29,8 @@ serve(async (req) => {
 
       if (intentError || !paymentIntent) {
         console.error('Payment intent not found for order:', orderId);
-        throw new Error('Payment intent not found');
+        // We return 200 to acknowledge webhook even if we can't process it, to avoid retries
+        return jsonResponse({ success: false, error: 'Payment intent not found' });
       }
 
       // Update payment intent as completed
@@ -105,16 +102,10 @@ serve(async (req) => {
       console.log('PayPal payment processed successfully for:', paymentIntent.customer_email);
     }
 
-    return new Response(
-      JSON.stringify({ success: true }),
-      { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    );
+    return jsonResponse({ success: true });
 
-  } catch (error) {
+  } catch (error: any) {
     console.error('Error in paypal-webhook:', error);
-    return new Response(
-      JSON.stringify({ error: error instanceof Error ? error.message : 'Unknown error' }),
-      { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    );
+    return errorResponse(error.message || 'Unknown error', 400);
   }
 });

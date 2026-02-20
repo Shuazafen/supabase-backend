@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders, jsonResponse, errorResponse } from "../_shared/cors.ts";
 import { generateToken } from "../_shared/jwt.ts";
+import { BrevoClient } from "../_shared/brevo.ts";
 
 interface RegisterRequest {
     email: string;
@@ -92,11 +93,16 @@ const handler = async (req: Request): Promise<Response> => {
         }
 
         // Check if email already exists in any table
+        // Check if email already exists in any table
         const { data: existingCustomUser } = await supabase
             .from("customusers")
             .select("id")
             .or(`email.eq.${email},data->>email.eq.${email}`)
             .limit(1);
+
+        if (existingCustomUser && existingCustomUser.length > 0) {
+            return errorResponse("Email already registered (found in customusers)", 409);
+        }
 
         const { data: existingBlogUser } = await supabase
             .from("bloguser")
@@ -104,16 +110,18 @@ const handler = async (req: Request): Promise<Response> => {
             .or(`email.eq.${email},data->>email.eq.${email}`)
             .limit(1);
 
+        if (existingBlogUser && existingBlogUser.length > 0) {
+            return errorResponse("Email already registered (found in bloguser)", 409);
+        }
+
         const { data: existingTeacher } = await supabase
             .from("teacherprofiles")
             .select("id")
             .or(`email.eq.${email},data->>email.eq.${email}`)
             .limit(1);
 
-        if ((existingCustomUser && existingCustomUser.length > 0) ||
-            (existingBlogUser && existingBlogUser.length > 0) ||
-            (existingTeacher && existingTeacher.length > 0)) {
-            return errorResponse("Email already registered", 409);
+        if (existingTeacher && existingTeacher.length > 0) {
+            return errorResponse("Email already registered (found in teacherprofiles)", 409);
         }
 
         // Hash password using Django PBKDF2
@@ -159,13 +167,41 @@ const handler = async (req: Request): Promise<Response> => {
             return errorResponse(insertError.message, 500);
         }
 
-        // Generate JWT token
         const token = await generateToken(
             newUser.id,
             email,
             userData.role,
             username
         );
+
+        // Integreate Brevo: Add to list and send welcome email
+        try {
+            const brevo = new BrevoClient();
+
+            // Add contact to "Registered Students" list (ID: 3)
+            await brevo.createContact(
+                email,
+                {
+                    FIRSTNAME: firstName || "",
+                    LASTNAME: lastName || "",
+                    USER_TYPE: userType,
+                    USERNAME: username
+                },
+                [3] // List ID 3 for Registered Students
+            );
+
+            // Send Welcome Email
+            await brevo.sendEmail(
+                email,
+                "", // Subject will be taken from template
+                null, // htmlContent ignored when templateId is used
+                undefined, // Default sender
+                121 // Template ID
+            );
+        } catch (brevoError) {
+            console.error("Brevo integration error:", brevoError);
+            // Non-blocking error
+        }
 
         return jsonResponse({
             success: true,

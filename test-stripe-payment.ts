@@ -7,6 +7,7 @@ const SUPABASE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "YOUR_SERVICE_
 
 console.log("----------------------------------------------------------------");
 console.log("                  STRIPE INTEGRATION TEST                       ");
+console.log("  WARNING: If live keys are set, this will create live sessions! ");
 console.log("----------------------------------------------------------------");
 
 async function testStripeFlow() {

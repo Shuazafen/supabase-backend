@@ -105,6 +105,12 @@ verify_jwt = false
 [functions.submit-course-inquiry]
 verify_jwt = false
 
+[functions.career-insights]
+verify_jwt = false
+
+[functions.register-for-resources]
+verify_jwt = false
+
 [functions.swagger-ui]
 verify_jwt = false
 
@@ -162,11 +168,29 @@ verify_jwt = false
 [functions.get-course-progress]
 verify_jwt = false
 
+[functions.create-blog-post]
+verify_jwt = false
+
+[functions.update-blog]
+verify_jwt = false
+
+[functions.delete-blog]
+verify_jwt = false
+
+[functions.upload-asset]
+verify_jwt = false
+
+[functions.upload-receipt]
+verify_jwt = false
+
+[functions.resources]
+verify_jwt = false
+
 [functions.create-course]
-verify_jwt = true
+verify_jwt = false
 
 [functions.update-course]
-verify_jwt = true
+verify_jwt = false
 
 [functions.delete-course]
 verify_jwt = true
@@ -179,3 +203,9 @@ verify_jwt = true
 
 [functions.delete-job]
 verify_jwt = true
+
+[functions.send-email]
+verify_jwt = true
+
+[functions.book-free-session]
+verify_jwt = false

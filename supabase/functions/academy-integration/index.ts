@@ -50,84 +50,82 @@ serve(async (req) => {
         if (error) throw error;
 
         return new Response(
-          JSON.stringify({
-            token: newToken,
-            expiresAt: expiresAt.toISOString(),
-            ssoUrl: `https://academy.titanscareers.com/sso?token=${newToken}`,
+          token: newToken,
+          expiresAt: expiresAt.toISOString(),
           }),
-          { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+  { headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );
       }
 
       case "verify_token": {
-        if (!token) {
-          return new Response(
-            JSON.stringify({ error: "Token is required" }),
-            { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-          );
-        }
-
-        const { data, error } = await supabase
-          .from("integration_tokens")
-          .select("*")
-          .eq("token", token)
-          .gt("expires_at", new Date().toISOString())
-          .single();
-
-        if (error || !data) {
-          return new Response(
-            JSON.stringify({ valid: false, error: "Invalid or expired token" }),
-            { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-          );
-        }
-
-        return new Response(
-          JSON.stringify({
-            valid: true,
-            email: data.email,
-            academyUserId: data.academy_user_id,
-          }),
-          { headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
-      }
-
-      case "sync_progress": {
-        if (!email || !courseSlug) {
-          return new Response(
-            JSON.stringify({ error: "Email and courseSlug are required" }),
-            { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-          );
-        }
-
-        // Track progress sync
-        await supabase.from("user_behaviors").insert({
-          email,
-          behavior_type: "academy_progress_sync",
-          score_value: 0,
-          behavior_data: {
-            course: courseSlug,
-            progress: progress || 0,
-            synced_at: new Date().toISOString(),
-          },
-        });
-
-        return new Response(
-          JSON.stringify({ success: true, message: "Progress synced successfully" }),
-          { headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
-      }
-
-      default:
-        return new Response(
-          JSON.stringify({ error: "Invalid action" }),
-          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
-    }
-  } catch (error) {
-    console.error("Integration error:", error);
+  if (!token) {
     return new Response(
-      JSON.stringify({ error: String(error) }),
-      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      JSON.stringify({ error: "Token is required" }),
+      { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   }
+
+  const { data, error } = await supabase
+    .from("integration_tokens")
+    .select("*")
+    .eq("token", token)
+    .gt("expires_at", new Date().toISOString())
+    .single();
+
+  if (error || !data) {
+    return new Response(
+      JSON.stringify({ valid: false, error: "Invalid or expired token" }),
+      { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+    );
+  }
+
+  return new Response(
+    JSON.stringify({
+      valid: true,
+      email: data.email,
+      academyUserId: data.academy_user_id,
+    }),
+    { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+  );
+}
+
+      case "sync_progress": {
+  if (!email || !courseSlug) {
+    return new Response(
+      JSON.stringify({ error: "Email and courseSlug are required" }),
+      { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+    );
+  }
+
+  // Track progress sync
+  await supabase.from("user_behaviors").insert({
+    email,
+    behavior_type: "academy_progress_sync",
+    score_value: 0,
+    behavior_data: {
+      course: courseSlug,
+      progress: progress || 0,
+      synced_at: new Date().toISOString(),
+    },
+  });
+
+  return new Response(
+    JSON.stringify({ success: true, message: "Progress synced successfully" }),
+    { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+  );
+}
+
+      default:
+return new Response(
+  JSON.stringify({ error: "Invalid action" }),
+  { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+);
+    }
+  } catch (error) {
+  console.error("Integration error:", error);
+  return new Response(
+    JSON.stringify({ error: String(error) }),
+    { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+  );
+}
 });

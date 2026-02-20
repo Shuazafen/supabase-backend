@@ -44,10 +44,10 @@ if ([string]::IsNullOrEmpty($SupabaseAnonKey)) {
 
 # Validate credentials
 if ([string]::IsNullOrEmpty($SupabaseUrl) -or [string]::IsNullOrEmpty($SupabaseAnonKey)) {
-    Write-Error-Custom "Missing required environment variables!"
-    Write-Info "Please set SUPABASE_URL and SUPABASE_ANON_KEY"
-    Write-Info "Example:"
-    Write-Host '  $env:SUPABASE_URL="https://gfmhhnynyxvmekhvytgg.supabase.co"' -ForegroundColor Yellow
+    Write-ErrorCustom "Missing required environment variables!"
+    Write-InfoCustom "Please set SUPABASE_URL and SUPABASE_ANON_KEY"
+    Write-InfoCustom "Example:"
+    Write-Host '  $env:SUPABASE_URL="https://bzxzsidcifkhedydujqb.supabase.co"' -ForegroundColor Yellow
     Write-Host '  $env:SUPABASE_ANON_KEY="your-anon-key"' -ForegroundColor Yellow
     exit 1
 }
@@ -66,16 +66,16 @@ Write-Host "`n██████████████████████
 Write-Host "  PayPal Payment Endpoints Test Suite" -ForegroundColor Cyan
 Write-Host "████████████████████████████████████████████████████████████`n" -ForegroundColor Cyan
 
-Write-Info "Supabase URL: $SupabaseUrl"
-Write-Info "Testing with email: test@example.com`n"
+Write-InfoCustom "Supabase URL: $SupabaseUrl"
+Write-InfoCustom "Testing with email: test@example.com`n"
 
 # Test 1: Create PayPal Order
 Write-Section "TEST 1: Create PayPal Order"
 
-Write-Info "Sending request to create-paypal-order endpoint..."
-Write-Info "Course: Test Course Title"
-Write-Info "Price: £99.99"
-Write-Info "Email: test@example.com"
+Write-InfoCustom "Sending request to create-paypal-order endpoint..."
+Write-InfoCustom "Course: Test Course Title"
+Write-InfoCustom "Price: £99.99"
+Write-InfoCustom "Email: test@example.com"
 
 try {
     $headers = @{
@@ -97,10 +97,10 @@ try {
     Write-Host ($result | ConvertTo-Json -Depth 10) -ForegroundColor Gray
     
     if ($result.approvalUrl) {
-        Write-Info "`nApproval URL (use this to complete payment in sandbox):"
+        Write-InfoCustom "`nApproval URL (use this to complete payment in sandbox):"
         Write-Host $result.approvalUrl -ForegroundColor Blue
-        Write-Warning-Custom "`nNote: You need to log in to PayPal Sandbox to complete the payment"
-        Write-Warning-Custom "Visit: https://www.sandbox.paypal.com/"
+        Write-WarningCustom "`nNote: You need to log in to PayPal Sandbox to complete the payment"
+        Write-WarningCustom "Visit: https://www.sandbox.paypal.com/"
     }
     
     $orderId = $result.orderId
@@ -112,9 +112,9 @@ try {
     
     Write-Section "TEST 2: Simulate PayPal Webhook"
     
-    Write-Info "Sending simulated webhook event..."
-    Write-Info "Order ID: $orderId"
-    Write-Info "Payment Intent ID: $paymentIntentId"
+    Write-InfoCustom "Sending simulated webhook event..."
+    Write-InfoCustom "Order ID: $orderId"
+    Write-InfoCustom "Payment Intent ID: $paymentIntentId"
     
     $webhookEvent = @{
         event_type = "PAYMENT.CAPTURE.COMPLETED"
@@ -141,10 +141,10 @@ try {
     Write-Host "`nResponse Data:" -ForegroundColor White
     Write-Host ($webhookResult | ConvertTo-Json -Depth 10) -ForegroundColor Gray
     
-    Write-Info "`nCheck your database for:"
-    Write-Info "1. Updated payment_intents record (status: completed)"
-    Write-Info "2. New enrollments record"
-    Write-Info "3. Confirmation email sent to test@example.com"
+    Write-InfoCustom "`nCheck your database for:"
+    Write-InfoCustom "1. Updated payment_intents record (status: completed)"
+    Write-InfoCustom "2. New enrollments record"
+    Write-InfoCustom "3. Confirmation email sent to test@example.com"
     
     # Summary
     Write-Section "TEST SUMMARY"
@@ -155,7 +155,7 @@ try {
     Write-Host ""
     
 } catch {
-    Write-Error-Custom "Test failed: $($_.Exception.Message)"
+    Write-ErrorCustom "Test failed: $($_.Exception.Message)"
     
     if ($_.Exception.Response) {
         $reader = New-Object System.IO.StreamReader($_.Exception.Response.GetResponseStream())
@@ -165,14 +165,14 @@ try {
     }
     
     Write-Host "`n============================================================`n" -ForegroundColor Cyan
-    Write-Warning-Custom "⚠ Tests failed. Check the output above for details."
+    Write-WarningCustom "⚠ Tests failed. Check the output above for details."
     Write-Host ""
     
-    Write-Warning-Custom "`nPlease check:"
-    Write-Warning-Custom "1. PAYPAL_CLIENT_ID is set in Supabase secrets"
-    Write-Warning-Custom "2. PAYPAL_CLIENT_SECRET is set in Supabase secrets"
-    Write-Warning-Custom "3. PAYPAL_ENVIRONMENT is set (sandbox or production)"
-    Write-Warning-Custom "4. payment_intents table exists in your database"
+    Write-WarningCustom "`nPlease check:"
+    Write-WarningCustom "1. PAYPAL_CLIENT_ID is set in Supabase secrets"
+    Write-WarningCustom "2. PAYPAL_CLIENT_SECRET is set in Supabase secrets"
+    Write-WarningCustom "3. PAYPAL_ENVIRONMENT is set (sandbox or production)"
+    Write-WarningCustom "4. payment_intents table exists in your database"
     
     exit 1
 }

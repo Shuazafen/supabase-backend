@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { BrevoClient } from "../_shared/brevo.ts";
 
 const corsHeaders = {
     "Access-Control-Allow-Origin": "*",
@@ -15,6 +16,17 @@ interface BookingRequest {
 }
 
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY");
+
+// Mapping of course slugs to Brevo template IDs
+const COURSE_TEMPLATES: Record<string, number> = {
+    "aml-kyc": 133,
+    "data-analysis": 134,
+    "business-analysis": 138,
+    "crypto-compliance": 139,
+    "data-privacy": 136,
+    "digital-marketing": 137,
+    // "cybersecurity": has no template yet
+};
 
 serve(async (req) => {
     if (req.method === "OPTIONS") {
@@ -146,122 +158,89 @@ serve(async (req) => {
 
         console.log("Booking created successfully:", bookingData.id);
 
-        // Add contact to Brevo
-        const brevoApiKey = Deno.env.get("BREVO_API_KEY");
+        // Send emails and add to contact list using Brevo
+        try {
+            const brevo = new BrevoClient();
 
-        if (brevoApiKey) {
-            try {
-                console.log("Adding contact to Brevo...");
+            // Split name into first and last
+            const nameParts = fullName.trim().split(' ');
+            const firstName = nameParts[0] || '';
+            const lastName = nameParts.slice(1).join(' ') || '';
 
-                // Split name into first and last
-                const nameParts = fullName.trim().split(' ');
-                const firstName = nameParts[0] || '';
-                const lastName = nameParts.slice(1).join(' ') || '';
+            // Add contact to "Free Session Bookings" list (ID: 24)
+            await brevo.createContact(
+                email,
+                {
+                    FIRSTNAME: firstName,
+                    LASTNAME: lastName,
+                    WHATSAPP: whatsappNumber,
+                    COURSE_INTEREST: courseTitle,
+                    COURSE_SLUG: courseSlug,
+                    BOOKING_DATE: new Date().toISOString().split('T')[0],
+                    LEAD_SOURCE: "free_session_booking",
+                    BOOKING_ID: bookingData.id
+                },
+                [24]
+            );
 
-                const brevoResponse = await fetch("https://api.brevo.com/v3/contacts", {
-                    method: "POST",
-                    headers: {
-                        "Accept": "application/json",
-                        "Content-Type": "application/json",
-                        "api-key": brevoApiKey,
-                    },
-                    body: JSON.stringify({
-                        email: email,
-                        attributes: {
-                            FIRSTNAME: firstName,
-                            LASTNAME: lastName,
-                            WHATSAPP: whatsappNumber,
-                            COURSE_INTEREST: courseTitle,
-                            COURSE_SLUG: courseSlug,
-                            BOOKING_DATE: new Date().toISOString().split('T')[0],
-                            LEAD_SOURCE: "free_session_booking",
-                            BOOKING_ID: bookingData.id
-                        },
-                        listIds: [24], // Free Session Leads list
-                        updateEnabled: true // Update contact if already exists
-                    }),
-                });
+            // Send User Confirmation Email
+            const templateId = COURSE_TEMPLATES[courseSlug];
 
-                if (!brevoResponse.ok) {
-                    const errorText = await brevoResponse.text();
-                    console.error("Brevo contact creation error:", errorText);
-                    // Don't fail the booking if Brevo fails - just log the error
-                } else {
-                    // Brevo returns 201 Created with JSON or 204 No Content with no body
-                    if (brevoResponse.status === 204) {
-                        console.log("Contact added to Brevo successfully (204 No Content)");
-                    } else {
-                        const brevoData = await brevoResponse.json();
-                        console.log("Contact added to Brevo successfully:", brevoData);
+            if (templateId) {
+                console.log(`Using Brevo template ${templateId} for course: ${courseSlug}`);
+                await brevo.sendEmail(
+                    email,
+                    null, // Subject taken from template
+                    null, // htmlContent ignored when templateId is used
+                    undefined, // Default sender
+                    templateId,
+                    {
+                        FIRSTNAME: firstName,
+                        courseTitle: courseTitle,
+                        whatsappNumber: whatsappNumber,
+                        bookingDate: new Date().toLocaleDateString()
                     }
-                }
-            } catch (brevoError) {
-                console.error("Error adding contact to Brevo:", brevoError);
-                // Don't fail the booking if Brevo fails - continue with email sending
-            }
-        } else {
-            console.warn("BREVO_API_KEY not configured - skipping Brevo contact creation");
-        }
-
-        
-
-            const userEmailResponse = await fetch("https://api.resend.com/emails", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    Authorization: `Bearer ${RESEND_API_KEY}`,
-                },
-                body: JSON.stringify({
-                    from: "Titans Careers <onboarding@resend.dev>",
-                    to: [email],
-                    subject: `Free Session Booked: ${courseTitle}`,
-                    html: userEmailHtml,
-                }),
-            });
-
-            const userEmailText = await userEmailResponse.text();
-            console.log(
-                "User confirmation email response:",
-                userEmailResponse.status,
-                userEmailText
-            );
-
-            if (!userEmailResponse.ok) {
-                console.error(
-                    "User confirmation email failed:",
-                    userEmailResponse.status,
-                    userEmailText
+                );
+            } else {
+                console.warn(`No specific template found for ${courseSlug}, falling back to default HTML.`);
+                await brevo.sendEmail(
+                    email,
+                    `Session Confirmed: ${courseTitle} ✅`,
+                    `
+                    <div style="font-family: Arial, sans-serif; color: #333;">
+                        <h1>Booking Confirmed!</h1>
+                        <p>Hi ${firstName},</p>
+                        <p>Your free session for <strong>${courseTitle}</strong> has been successfully booked.</p>
+                        <p>We will be in touch shortly via WhatsApp at <strong>${whatsappNumber}</strong> to schedule the exact time that works for you.</p>
+                        <br>
+                        <p>If you have any questions in the meantime, simply reply to this email.</p>
+                        <br>
+                        <p>Best,</p>
+                        <p>Titans Careers Team</p>
+                    </div>
+                    `
                 );
             }
 
-            const adminEmailResponse = await fetch("https://api.resend.com/emails", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    Authorization: `Bearer ${RESEND_API_KEY}`,
-                },
-                body: JSON.stringify({
-                    from: "Titans Careers <onboarding@resend.dev>",
-                    to: ["marketing@titanscareers.com"],
-                    subject: `🎯 New Free Session Booking - ${courseTitle}`,
-                    html: adminEmailHtml,
-                }),
-            });
-
-            const adminEmailText = await adminEmailResponse.text();
-            console.log(
-                "Admin notification email response:",
-                adminEmailResponse.status,
-                adminEmailText
+            // Send Admin Notification
+            await brevo.sendEmail(
+                "marketing@titanscareers.com",
+                `🎯 New Free Session Booking - ${courseTitle}`,
+                `
+                <div style="font-family: Arial, sans-serif;">
+                    <h2>New Booking Received</h2>
+                    <p><strong>Course:</strong> ${courseTitle}</p>
+                    <p><strong>Name:</strong> ${fullName}</p>
+                    <p><strong>Email:</strong> ${email}</p>
+                    <p><strong>WhatsApp:</strong> <a href="https://wa.me/${whatsappNumber.replace(/[^0-9]/g, '')}">${whatsappNumber}</a></p>
+                    <p><strong>Date:</strong> ${new Date().toLocaleString()}</p>
+                </div>
+                `
             );
 
-            if (!adminEmailResponse.ok) {
-                console.error(
-                    "Admin notification email failed:",
-                    adminEmailResponse.status,
-                    adminEmailText
-                );
-            }
+        } catch (emailError) {
+            console.error("Error sending emails via Brevo:", emailError);
+            // Don't fail the request if email sending fails
         }
 
         return new Response(

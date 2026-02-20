@@ -188,6 +188,7 @@ async function testPayPalWebhook(orderId: string, paymentIntentId: string) {
 async function runTests() {
     log('\n' + '█'.repeat(60), colors.bright + colors.cyan);
     log('  PayPal Payment Endpoints Test Suite', colors.bright + colors.cyan);
+    log('  WARNING: Ensure production credentials are set for live tests', colors.bright + colors.yellow);
     log('█'.repeat(60) + '\n', colors.bright + colors.cyan);
 
     logInfo(`Supabase URL: ${SUPABASE_URL}`);

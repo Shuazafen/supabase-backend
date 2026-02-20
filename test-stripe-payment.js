@@ -37,9 +37,16 @@ async function testStripeFlow() {
         });
 
         if (error) {
-            console.error("❌ Function invocation failed:", error);
-            // Log more details if available
-            if (error.context) console.error("Context:", error.context);
+            console.error("❌ Function invocation failed:");
+            console.error(JSON.stringify(error, null, 2));
+            if (error.context) {
+                try {
+                    const contextText = await error.context.text();
+                    console.error("Context Body:", contextText);
+                } catch (e) {
+                    console.error("Could not read context body");
+                }
+            }
             return;
         }
 

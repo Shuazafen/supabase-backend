@@ -1,12 +1,8 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
+import { createClient } from "npm:@supabase/supabase-js@2";
+import { corsHeaders, jsonResponse, errorResponse } from "../_shared/cors.ts";
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-};
-
-serve(async (req) => {
+serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders });
   }
@@ -14,14 +10,14 @@ serve(async (req) => {
   try {
     const PAYPAL_CLIENT_ID = Deno.env.get('PAYPAL_CLIENT_ID');
     const PAYPAL_CLIENT_SECRET = Deno.env.get('PAYPAL_CLIENT_SECRET');
-    const PAYPAL_ENVIRONMENT = Deno.env.get('PAYPAL_ENVIRONMENT') || 'sandbox';
-    
+    const PAYPAL_ENVIRONMENT = Deno.env.get('PAYPAL_ENVIRONMENT') || 'production';
+
     if (!PAYPAL_CLIENT_ID || !PAYPAL_CLIENT_SECRET) {
       throw new Error('PayPal credentials not configured');
     }
 
-    const PAYPAL_API = PAYPAL_ENVIRONMENT === 'production' 
-      ? 'https://api.paypal.com' 
+    const PAYPAL_API = PAYPAL_ENVIRONMENT === 'production'
+      ? 'https://api.paypal.com'
       : 'https://api-m.sandbox.paypal.com';
 
     const { courseSlug, courseTitle, price, voucherCode, email, name } = await req.json();
@@ -121,21 +117,15 @@ serve(async (req) => {
     // Get approval URL
     const approvalUrl = order.links.find((link: any) => link.rel === 'approve')?.href;
 
-    return new Response(
-      JSON.stringify({ 
-        success: true, 
-        approvalUrl,
-        paymentIntentId: paymentIntent.id,
-        orderId: order.id
-      }),
-      { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    );
+    return jsonResponse({
+      success: true,
+      approvalUrl,
+      paymentIntentId: paymentIntent.id,
+      orderId: order.id
+    });
 
-  } catch (error) {
+  } catch (error: any) {
     console.error('Error in create-paypal-order:', error);
-    return new Response(
-      JSON.stringify({ error: error instanceof Error ? error.message : 'Unknown error' }),
-      { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    );
+    return errorResponse(error.message || 'Unknown error', 400);
   }
 });
